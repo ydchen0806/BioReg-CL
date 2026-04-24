@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>持续学习与生物启发正则化：系统调研</title>
+
+<style>
+@media print {
+    body { font-size: 10pt; }
+    h1 { page-break-before: always; }
+    h1:first-of-type { page-break-before: avoid; }
+    table { page-break-inside: avoid; }
+    pre { page-break-inside: avoid; }
+}
+body {
+    font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+    max-width: 900px;
+    margin: 40px auto;
+    padding: 0 20px;
+    line-height: 1.7;
+    color: #333;
+    background: #fff;
+}
+h1 { font-size: 1.8em; border-bottom: 2px solid #2c3e50; padding-bottom: 8px; margin-top: 40px; }
+h2 { font-size: 1.4em; color: #2c3e50; border-bottom: 1px solid #ddd; padding-bottom: 6px; margin-top: 30px; }
+h3 { font-size: 1.15em; color: #34495e; margin-top: 20px; }
+h4 { font-size: 1.05em; color: #555; }
+table { border-collapse: collapse; width: 100%; margin: 15px 0; font-size: 0.9em; }
+th, td { border: 1px solid #ddd; padding: 8px 12px; text-align: left; }
+th { background-color: #f5f5f5; font-weight: 600; }
+tr:nth-child(even) { background-color: #fafafa; }
+code { background: #f4f4f4; padding: 2px 6px; border-radius: 3px; font-size: 0.9em; }
+pre { background: #f8f8f8; padding: 15px; border-radius: 5px; overflow-x: auto;
+      border: 1px solid #e0e0e0; font-size: 0.85em; line-height: 1.5; }
+blockquote { border-left: 4px solid #2c3e50; margin: 15px 0; padding: 10px 20px;
+             background: #f9f9f9; color: #555; }
+strong { color: #2c3e50; }
+a { color: #2980b9; text-decoration: none; }
+hr { border: none; border-top: 1px solid #eee; margin: 30px 0; }
+</style>
+
+</head>
+<body>
+<h1 id="bioreg-cl">BioReg-CL：基于生物启发正则化的持续学习</h1>
+<h2 id="_1">项目简介</h2>
+<p>本项目提出一种具有明确生物学背景的新型正则化方法，并将其应用于持续学习（Continual Learning）场景。该方法受神经科学中突触可塑性调控机制启发，在缓解灾难性遗忘的同时保持对新任务的学习能力。</p>
+<p><strong>核心特点：</strong>
+- 具有明确的生物学解释性（区别于纯工程启发式方法）
+- 在 Class-Incremental Learning (CIL) 场景中展现出竞争力
+- 方法简洁，易于与现有框架集成
+- 兼具期刊（生物学背景）和会议（工程性能）投稿潜力</p>
+<hr />
+<h2 id="_2">项目结构</h2>
+<pre class="codehilite"><code>BioReg-CL/
+├── configs/           # 实验配置文件（YAML格式）
+├── datasets/          # 数据集加载与预处理
+├── models/            # 骨干网络定义（ResNet, ViT等）
+├── methods/           # 持续学习方法实现
+│   ├── bioreg.py      # 本文提出的生物启发正则化方法
+│   ├── ewc.py         # Elastic Weight Consolidation
+│   ├── si.py          # Synaptic Intelligence
+│   ├── lwf.py         # Learning without Forgetting
+│   └── mas.py         # Memory Aware Synapses
+├── utils/             # 工具函数（日志、可视化、指标计算）
+├── scripts/           # 运行脚本（训练、评估、批量实验）
+├── results/           # 实验结果输出
+├── logs/              # 训练日志
+├── docs/              # 文档与调研报告
+│   └── survey.md      # 持续学习调研报告
+└── README.md          # 本文件
+</code></pre>
+
+<hr />
+<h2 id="_3">环境配置</h2>
+<pre class="codehilite"><code class="language-bash">conda create -n bioreg python=3.10
+conda activate bioreg
+pip install -r requirements.txt
+</code></pre>
+
+<h3 id="_4">依赖要求</h3>
+<pre class="codehilite"><code>torch&gt;=2.1.0
+torchvision&gt;=0.16.0
+timm&gt;=0.9.0
+avalanche-lib&gt;=0.5.0
+wandb&gt;=0.16.0
+numpy&gt;=1.24.0
+scipy&gt;=1.11.0
+matplotlib&gt;=3.7.0
+seaborn&gt;=0.12.0
+pyyaml&gt;=6.0
+tqdm&gt;=4.65.0
+</code></pre>
+
+<hr />
+<h2 id="_5">支持的实验设置</h2>
+<h3 id="_6">场景类型</h3>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>说明</th>
+<th style="text-align: center;">是否需要 Task ID</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Task-Incremental (TIL)</td>
+<td>推理时已知任务标识</td>
+<td style="text-align: center;">是</td>
+</tr>
+<tr>
+<td>Class-Incremental (CIL)</td>
+<td>推理时未知任务标识，最具挑战性</td>
+<td style="text-align: center;">否</td>
+</tr>
+<tr>
+<td>Domain-Incremental (DIL)</td>
+<td>相同类别、不同域分布</td>
+<td style="text-align: center;">否</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_7">数据集</h3>
+<table>
+<thead>
+<tr>
+<th>数据集</th>
+<th>类别数</th>
+<th>分割方式</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Split-CIFAR10</td>
+<td>10</td>
+<td>5 tasks × 2 classes</td>
+<td>入门验证</td>
+</tr>
+<tr>
+<td>Split-CIFAR100</td>
+<td>100</td>
+<td>10 tasks × 10 classes</td>
+<td>标准基准</td>
+</tr>
+<tr>
+<td>Split-TinyImageNet</td>
+<td>200</td>
+<td>10 tasks × 20 classes</td>
+<td>中等规模</td>
+</tr>
+<tr>
+<td>Split-ImageNet-R</td>
+<td>200</td>
+<td>10 tasks × 20 classes</td>
+<td>分布外鲁棒性</td>
+</tr>
+<tr>
+<td>5-Dataset</td>
+<td>5 datasets</td>
+<td>5 tasks</td>
+<td>跨域评估</td>
+</tr>
+<tr>
+<td>CORe50</td>
+<td>50</td>
+<td>NI/NC/NIC三种模式</td>
+<td>真实物体识别</td>
+</tr>
+<tr>
+<td>CLEAR</td>
+<td>10</td>
+<td>时序自然演变</td>
+<td>真实世界长期演变</td>
+</tr>
+</tbody>
+</table>
+<h3 id="_8">骨干网络</h3>
+<table>
+<thead>
+<tr>
+<th>骨干网络</th>
+<th>参数量</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ResNet-18</td>
+<td>~11M</td>
+<td>从头训练基准</td>
+</tr>
+<tr>
+<td>ResNet-32</td>
+<td>~0.5M</td>
+<td>轻量级验证</td>
+</tr>
+<tr>
+<td>ViT-B/16 (预训练)</td>
+<td>~86M</td>
+<td>基于预训练模型的CL</td>
+</tr>
+<tr>
+<td>ViT-B/16-IN21K</td>
+<td>~86M</td>
+<td>强预训练基准</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="_9">快速开始</h2>
+<h3 id="1">1. 运行基线方法</h3>
+<pre class="codehilite"><code class="language-bash"># EWC on Split-CIFAR100
+python main.py --config configs/ewc_cifar100.yaml
+
+# SI on Split-CIFAR100
+python main.py --config configs/si_cifar100.yaml
+</code></pre>
+
+<h3 id="2">2. 运行本文方法</h3>
+<pre class="codehilite"><code class="language-bash"># BioReg on Split-CIFAR100
+python main.py --config configs/bioreg_cifar100.yaml
+
+# BioReg + Replay (混合策略)
+python main.py --config configs/bioreg_replay_cifar100.yaml
+</code></pre>
+
+<h3 id="3">3. 批量实验与评估</h3>
+<pre class="codehilite"><code class="language-bash"># 运行所有方法对比实验
+bash scripts/run_all_baselines.sh
+
+# 生成结果表格和可视化
+python scripts/analyze_results.py --results_dir results/
+</code></pre>
+
+<hr />
+<h2 id="_10">评估指标</h2>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>公式描述</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Average Accuracy (AA)</strong></td>
+<td>所有任务完成后的平均准确率</td>
+<td>综合性能</td>
+</tr>
+<tr>
+<td><strong>Average Forgetting (AF)</strong></td>
+<td>各任务最大准确率与最终准确率之差的均值</td>
+<td>遗忘程度</td>
+</tr>
+<tr>
+<td><strong>Forward Transfer (FWT)</strong></td>
+<td>新任务初始准确率的提升</td>
+<td>正向迁移</td>
+</tr>
+<tr>
+<td><strong>Backward Transfer (BWT)</strong></td>
+<td>旧任务准确率的变化</td>
+<td>反向迁移/遗忘</td>
+</tr>
+<tr>
+<td><strong>Last Accuracy (LA)</strong></td>
+<td>最后一个任务训练后的整体准确率</td>
+<td>最终性能</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="_11">基线方法说明</h2>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>类别</th>
+<th>核心思想</th>
+<th>代表论文</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Fine-tuning</strong></td>
+<td>下界</td>
+<td>直接微调，不做任何遗忘缓解</td>
+<td>-</td>
+</tr>
+<tr>
+<td><strong>Joint Training</strong></td>
+<td>上界</td>
+<td>所有任务数据联合训练</td>
+<td>-</td>
+</tr>
+<tr>
+<td><strong>EWC</strong></td>
+<td>正则化</td>
+<td>Fisher信息矩阵约束重要参数</td>
+<td>Kirkpatrick et al., PNAS 2017</td>
+</tr>
+<tr>
+<td><strong>SI</strong></td>
+<td>正则化</td>
+<td>在线估计参数重要性</td>
+<td>Zenke et al., ICML 2017</td>
+</tr>
+<tr>
+<td><strong>MAS</strong></td>
+<td>正则化</td>
+<td>基于输出敏感度的参数重要性</td>
+<td>Aljundi et al., ECCV 2018</td>
+</tr>
+<tr>
+<td><strong>LwF</strong></td>
+<td>蒸馏</td>
+<td>知识蒸馏保持旧任务输出</td>
+<td>Li &amp; Hoiem, TPAMI 2018</td>
+</tr>
+<tr>
+<td><strong>iCaRL</strong></td>
+<td>回放+蒸馏</td>
+<td>类均值分类器 + 范例回放</td>
+<td>Rebuffi et al., CVPR 2017</td>
+</tr>
+<tr>
+<td><strong>ER</strong></td>
+<td>回放</td>
+<td>经验回放</td>
+<td>Chaudhry et al., 2019</td>
+</tr>
+<tr>
+<td><strong>DER++</strong></td>
+<td>回放</td>
+<td>暗经验回放</td>
+<td>Buzzega et al., NeurIPS 2020</td>
+</tr>
+<tr>
+<td><strong>L2P</strong></td>
+<td>提示</td>
+<td>学习提示池</td>
+<td>Wang et al., CVPR 2022</td>
+</tr>
+<tr>
+<td><strong>DualPrompt</strong></td>
+<td>提示</td>
+<td>通用+特定提示</td>
+<td>Wang et al., ECCV 2022</td>
+</tr>
+<tr>
+<td><strong>CODA-Prompt</strong></td>
+<td>提示</td>
+<td>注意力加权提示组合</td>
+<td>Smith et al., CVPR 2023</td>
+</tr>
+<tr>
+<td><strong>EASE</strong></td>
+<td>适配器</td>
+<td>可扩展适配器</td>
+<td>Zhou et al., CVPR 2024</td>
+</tr>
+<tr>
+<td><strong>RanPAC</strong></td>
+<td>无训练</td>
+<td>随机投影+类原型累积</td>
+<td>McDonnell et al., NeurIPS 2023</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="_12">实验计划</h2>
+<h3 id="_13">第一阶段：核心验证（期刊投稿）</h3>
+<ol>
+<li>在标准基准上对比经典正则化方法（EWC, SI, MAS）</li>
+<li>生物学机理分析与可视化</li>
+<li>参数敏感性分析</li>
+<li>遗忘动态曲线分析</li>
+</ol>
+<h3 id="_14">第二阶段：工程优化与刷榜（会议投稿）</h3>
+<ol>
+<li>扩展到大规模数据集（ImageNet-R, 5-Dataset）</li>
+<li>与预训练模型结合（ViT + BioReg）</li>
+<li>混合策略探索（BioReg + Replay, BioReg + Prompt）</li>
+<li>在线持续学习场景验证</li>
+<li>与SOTA方法全面对比</li>
+</ol>
+<h3 id="_15">第三阶段：深入分析</h3>
+<ol>
+<li>理论分析（收敛性、泛化界）</li>
+<li>消融实验设计</li>
+<li>计算效率分析</li>
+<li>跨域迁移能力评估</li>
+</ol>
+<hr />
+<h2 id="_16">许可证</h2>
+<p>MIT License</p>
+<hr />
+<h2 id="_17">致谢</h2>
+<p>本项目基于以下开源框架：
+- <a href="https://github.com/ContinualAI/avalanche">Avalanche</a>
+- <a href="https://github.com/aimagelab/mammoth">Mammoth</a>
+- <a href="https://github.com/G-U-N/PyCIL">PyCIL</a>
+- <a href="https://github.com/LAMDA-CL/LAMDA-PILOT">PILOT</a></p>
+</body>
+</html>
