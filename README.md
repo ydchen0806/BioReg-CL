@@ -1,14 +1,82 @@
-# BioReg-CL：基于生物启发正则化的持续学习
+# BioReg-CL：基于生物启发空间正则化的持续学习
 
 ## 项目简介
 
-本项目研究一种具有明确生物学背景的新型正则化方法（Bio-CS，生物竞争稀疏性），并将其应用于持续学习（Continual Learning）场景。该方法受神经科学中突触可塑性调控机制启发，通过 Mexican Hat 函数驱动的权重向量间竞争—稀疏性交互，在缓解灾难性遗忘的同时保持对新任务的学习能力。
+本项目研究一种具有明确生物学背景的新型正则化方法（**Bio-CS**, Biological Center-Surround Suppression），并将其应用于持续学习（Continual Learning）场景。
 
 **核心特点：**
-- 具有明确的生物学解释性：基于神经科学中侧向抑制（lateral inhibition）与 Mexican Hat 兴奋-抑制模式
-- 可与 EWC/SI/MAS 等经典正则化方法分层组合
-- 在 Class-Incremental Learning (CIL) 和 Task-Incremental Learning (TIL) 场景中均已验证
+- 具有明确的连接组学实验证据（人类 H01 颞叶皮层 + 小鼠 MICrONS V1）
+- 可与 EWC/SI/MAS 等经典正则化方法分层组合或混合使用
+- 在 CIL / TIL 场景中均已验证，支持多种 backbone（ResNet-18/32, ViT）
 - 兼具期刊（生物学背景）和会议（ICLR 2027 工程性能）投稿潜力
+
+---
+
+## 核心生物学发现
+
+本项目的正则化方法来源于一项连接组学研究的关键发现：
+
+### 发现 1：突触权重的空间解耦
+
+利用人类左颞叶皮层（H01）和小鼠初级视觉皮层（MICrONS）的电子显微镜连接组数据，研究揭示了一个根本性的**空间解耦现象**：
+
+- **树突棘形态**：在两个物种中均呈现**局部聚簇**（相邻棘突形态相似）
+- **突触权重**（以棘头体积表征）：在人类高级皮层中呈现**中心-环绕空间抑制**（Mexican Hat），即强突触会主动抑制其邻近突触（~0-1.5 μm）的权重放大，~16 μm 处恢复基线
+
+这种空间抑制模式**仅存在于人类颞叶皮层**（处理高级语义概念），而**不存在于小鼠 V1**（处理底层视觉特征）。这表明中心-环绕权重抑制是高级认知网络特有的组织原则。
+
+### 发现 2：空间正则化的 Hebbian 动力学
+
+将此观察形式化为空间正则化的 Hebbian 学习规则：
+
+**dw_i / dt = η · Hebb_i − λ · Σ_j K(d_ij) · w_j**
+
+其中 K(d) 是中心-环绕核函数（Mexican Hat），d_ij 是突触 i 与 j 之间的距离。该动力方程预测：
+- 指数型空间抑制建立了突触增长的**局部"天花板"**
+- 弱/中等突触形成不受影响；但强突触会主动抑制邻近强突触
+- 完美匹配 H01 连接组的实际空间分布数据
+
+### 发现 3：Bio-CS 的计算机制
+
+在人工神经网络中的验证揭示了 Bio-CS 的两个核心机制：
+
+1. **SVD 谱维持**：未受约束的网络在持续训练中发生谱坍缩（少数奇异值主导），Bio-CS 维持均匀的高秩奇异值谱，保留了"可塑性储备"（各向同性权重空间）
+
+2. **高频权重动态抑制**：任务切换时未约束网络出现剧烈的高频权重振荡（代价昂贵且生物上不可能），Bio-CS 将权重更新谱向低频转移，与生物突触重塑的缓慢动力学一致
+
+### 生物学对应关系
+
+| 生物现象 | Bio-CS 计算对应 | 关键证据 |
+|----------|----------------|----------|
+| Ca²⁺ 侧向扩散 (~16μm) | Mexican Hat 核函数的 σ_inh | H01 权重排斥区半径 |
+| 异突触 LTD | 邻近权重抑制项 | 强突触抑制邻居 |
+| 树突的有限代谢资源 | 权重增长天花板 | 非线性饱和阈值 |
+| V1 无此机制 | 底层特征提取不需要空间约束 | MICrONS 对照实验 |
+| 高秩表征储备 | SVD 谱均匀化 | 持续学习保持容量 |
+
+---
+
+## 方法实现
+
+### 三种运行模式（通过 `regularization_mode` 切换）
+
+| 模式 | 说明 | 适用场景 |
+|------|------|----------|
+| `importance` | 参数重要性加权惩罚（EWC/SI/MAS 家族） | 与经典方法对比 |
+| `spatial_biocs` | **Mexican Hat 空间正则化**（直接对应论文） | 验证生物机制 |
+| `hybrid` | 两者组合：重要性 + 空间抑制 | 最佳性能 |
+
+### 空间 Bio-CS 的超参数
+
+| 参数 | 生物含义 | 默认值 | 调节效果 |
+|------|----------|:------:|----------|
+| `lambda_spatial` | 空间竞争强度 | 0.001 | 增大 → 更强抑制，更稳定但可能降低可塑性 |
+| `A_exc` | 兴奋振幅 | 1.0 | 近距离权重向量的吸引力 |
+| `A_inh` | 抑制振幅 | 0.8 | 近距离权重向量的排斥力 |
+| `sigma_exc` | 兴奋范围（窄） | 0.2 | 对应局部 Ca²⁺ 信号 |
+| `sigma_inh` | 抑制范围（宽） | 0.5 | 对应侧向扩散距离 |
+| `biocs_targets` | 作用层 | ["classifier"] | "classifier" / "hidden" / "all" |
+| `use_seen_mask` | 仅惩罚已见类别 | true | CIL 中避免未训练维度噪声 |
 
 ---
 
@@ -17,7 +85,9 @@
 ```
 BioReg-CL/
 ├── configs/           # 实验配置文件（YAML格式）
-│   ├── bioreg_cifar100.yaml
+│   ├── bioreg_cifar100.yaml       # Mode A: importance-based
+│   ├── biocs_cifar100.yaml        # Mode B: spatial Bio-CS (论文核心)
+│   ├── biocs_hybrid_cifar100.yaml # Mode C: hybrid (importance + spatial)
 │   ├── ewc_cifar100.yaml
 │   ├── si_cifar100.yaml
 │   ├── mas_cifar100.yaml
@@ -31,7 +101,7 @@ BioReg-CL/
 │   └── resnet_cifar.py # CIFAR专用ResNet-32
 ├── methods/           # 持续学习方法实现（7种）
 │   ├── base.py        # 基类：含日志、梯度裁剪、计时、SI钩子
-│   ├── bioreg.py      # BioReg：可配置 fisher/path_integral/sensitivity + 稳态缩放 + 元可塑性
+│   ├── bioreg.py      # BioReg：三模式（importance / spatial_biocs / hybrid）
 │   ├── ewc.py         # EWC：完整Fisher信息矩阵计算
 │   ├── si.py          # SI：在线路径积分重要性
 │   ├── mas.py         # MAS：无标签输出敏感度
@@ -154,7 +224,8 @@ pip install -r requirements.txt
 
 | 方法 | 类别 | 关键参数 | 文献 |
 |------|------|----------|------|
-| **BioReg** | 生物启发正则化 | `importance_mode`, `homeostatic_scaling`, `metaplasticity` | 本文 |
+| **Bio-CS (spatial)** | 空间正则化 | `lambda_spatial`, `A_exc/A_inh`, `sigma_exc/sigma_inh` | 本文 (H01 connectome) |
+| **BioReg (hybrid)** | 混合正则化 | importance + spatial 两路 λ | 本文 |
 | EWC | 权重正则化 | `lambda_ewc=400`, `fisher_samples=2000` | Kirkpatrick et al., PNAS 2017 |
 | SI | 路径积分正则化 | `lambda_si=1.0`, `xi=0.1` | Zenke et al., ICML 2017 |
 | MAS | 无标签敏感度正则化 | `lambda_mas=1.0` | Aljundi et al., ECCV 2018 |
@@ -166,18 +237,26 @@ pip install -r requirements.txt
 ## 快速开始
 
 ```bash
-# 基本运行（CIL 评估）
+# ★ 论文核心方法：空间 Bio-CS（对应 H01 连接组发现）
+python main.py --config configs/biocs_cifar100.yaml --eval_mode cil
+
+# ★ 混合模式：importance + spatial（最佳性能预期）
+python main.py --config configs/biocs_hybrid_cifar100.yaml --eval_mode cil
+
+# 原始 importance 模式（backward compatible）
 python main.py --config configs/bioreg_cifar100.yaml --eval_mode cil
 
-# TIL 评估
-python main.py --config configs/ewc_cifar100.yaml --eval_mode til
+# 命令行覆盖 Bio-CS 超参
+python main.py --config configs/biocs_cifar100.yaml \
+    --overrides method.lambda_spatial=0.01 method.sigma_inh=0.8
 
-# 命令行覆盖超参数
-python main.py --config configs/bioreg_cifar100.yaml --overrides method.lambda_reg=2.0 training.epochs=30
+# 切换 Bio-CS 作用层（hidden层 + classifier层）
+python main.py --config configs/biocs_cifar100.yaml \
+    --overrides 'method.biocs_targets=["hidden","classifier"]'
 
 # 多种子运行
 for seed in 42 123 456; do
-    python main.py --config configs/bioreg_cifar100.yaml --seed $seed
+    python main.py --config configs/biocs_cifar100.yaml --seed $seed
 done
 ```
 
@@ -201,7 +280,7 @@ done
 
 | 参数 | 值 |
 |------|-----|
-| 骨干网络 | ResNet-32 |
+| 骨干网络 | ResNet-18（论文标准） / ResNet-32（可选） |
 | 任务数 | 10 × 10 classes |
 | Epochs/任务 | 50 |
 | 优化器 | SGD, momentum=0.9 |
@@ -225,26 +304,41 @@ done
 
 ---
 
-## 实验计划
+## 实验计划（与生物论文对齐）
 
-### 第一阶段：核心验证（期刊投稿）
-1. 在 Permuted MNIST 和 Split-CIFAR100 上对比 EWC/SI/MAS
-2. Bio-CS 生物学机理分析与可视化
-3. 参数敏感性分析（λ, 网络容量 h）
-4. 遗忘动态曲线分析
+按论文 Operational Plan 组织，统一使用 ResNet-18 backbone、Avalanche 平台。
 
-### 第二阶段：工程优化与刷榜（ICLR 2027）
-1. 扩展到 Split-TinyImageNet、Split-ImageNet-R
-2. 与预训练 ViT 结合（PTM 设定）
-3. 分层正则化策略（Hidden EWC/MAS + Classifier Bio-CS）
-4. 消融实验、计算效率对比
-5. 与 L2P/DualPrompt/CODA-Prompt/EASE/RanPAC 全面对比
+### Step 1：内部机制验证（Toy Benchmark）
+- 使用组合基向量数据集（concept-overlap paradigm）
+- 方法：SGD / EWC / ER (buf=500) / DER++ (buf=500) / Bio-CS
+- 保留 SVD 谱分析 & 傅里叶权重动态分析图
+- **目标**：验证 Bio-CS 维持高秩 SVD 谱 + 抑制高频权重振荡
 
-### 第三阶段：深入分析
-1. 损失地貌可视化
-2. t-SNE/UMAP 特征空间分析
-3. 重要性分布对比
-4. 网络容量 vs Bio-CS 效果的非线性关系
+### Step 2：内部对照实验
+- 排列/顺序控制（permutation control）
+- 邻域打乱控制（shuffled-neighborhood control）
+- 消融实验
+- **目标**：证明 Bio-CS 效果不是索引伪影
+
+### Step 3：标准基准 — Split-CIFAR100
+- Backbone: ResNet-18
+- 方法：SGD / EWC / MAS / ER (buf=500) / DER++ (buf=500) / Bio-CS
+- 3 seeds minimum
+- **指标**：AA, Forgetting, BWT, Runtime, Memory cost
+
+### Step 4：真实物体流 — CORe50-NIC
+- Backbone: ResNet-18
+- 方法：SGD / EWC / MAS / DER++ (buf=500) / Bio-CS
+
+### Step 5：真实时间流 — CLEAR-10
+- Backbone: ResNet-18
+- 方法：SGD / EWC / MAS / DER++ (buf=500) / Bio-CS
+
+### 扩展实验（ICLR 2027）
+1. 分层正则化：Hidden EWC/MAS + Classifier Bio-CS（hybrid 模式）
+2. 预训练 ViT + PECL 设定（参考 EWC-LoRA, ICLR 2026）
+3. 与 L2P/DualPrompt/CODA-Prompt/EASE/RanPAC 对比
+4. 知识编辑场景扩展
 
 ---
 

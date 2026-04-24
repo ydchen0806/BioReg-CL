@@ -14,6 +14,8 @@ from .der import DERPlusPlus
 
 METHOD_REGISTRY: dict[str, type[BaseContinualLearner]] = {
     "bioreg": BioReg,
+    "biocs": BioReg,
+    "spatial_biocs": BioReg,
     "ewc": EWC,
     "si": SI,
     "mas": MAS,
