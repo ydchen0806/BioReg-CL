@@ -2,13 +2,13 @@
 
 ## 项目简介
 
-本项目提出一种具有明确生物学背景的新型正则化方法，并将其应用于持续学习（Continual Learning）场景。该方法受神经科学中突触可塑性调控机制启发，在缓解灾难性遗忘的同时保持对新任务的学习能力。
+本项目研究一种具有明确生物学背景的新型正则化方法（Bio-CS，生物竞争稀疏性），并将其应用于持续学习（Continual Learning）场景。该方法受神经科学中突触可塑性调控机制启发，通过 Mexican Hat 函数驱动的权重向量间竞争—稀疏性交互，在缓解灾难性遗忘的同时保持对新任务的学习能力。
 
 **核心特点：**
-- 具有明确的生物学解释性（区别于纯工程启发式方法）
-- 在 Class-Incremental Learning (CIL) 场景中展现出竞争力
-- 方法简洁，易于与现有框架集成
-- 兼具期刊（生物学背景）和会议（工程性能）投稿潜力
+- 具有明确的生物学解释性：基于神经科学中侧向抑制（lateral inhibition）与 Mexican Hat 兴奋-抑制模式
+- 可与 EWC/SI/MAS 等经典正则化方法分层组合
+- 在 Class-Incremental Learning (CIL) 和 Task-Incremental Learning (TIL) 场景中均已验证
+- 兼具期刊（生物学背景）和会议（ICLR 2027 工程性能）投稿潜力
 
 ---
 
@@ -17,22 +17,109 @@
 ```
 BioReg-CL/
 ├── configs/           # 实验配置文件（YAML格式）
+│   ├── bioreg_cifar100.yaml
+│   ├── ewc_cifar100.yaml
+│   ├── si_cifar100.yaml
+│   ├── mas_cifar100.yaml
+│   ├── lwf_cifar100.yaml
+│   └── derpp_cifar100.yaml
 ├── datasets/          # 数据集加载与预处理
-├── models/            # 骨干网络定义（ResNet, ViT等）
-├── methods/           # 持续学习方法实现
-│   ├── bioreg.py      # 本文提出的生物启发正则化方法
-│   ├── ewc.py         # Elastic Weight Consolidation
-│   ├── si.py          # Synaptic Intelligence
-│   ├── lwf.py         # Learning without Forgetting
-│   └── mas.py         # Memory Aware Synapses
-├── utils/             # 工具函数（日志、可视化、指标计算）
-├── scripts/           # 运行脚本（训练、评估、批量实验）
-├── results/           # 实验结果输出
-├── logs/              # 训练日志
-├── docs/              # 文档与调研报告
-│   └── survey.md      # 持续学习调研报告
-└── README.md          # 本文件
+│   ├── builder.py     # 数据集工厂
+│   └── split_cifar.py # Split-CIFAR10/100，支持CIL累积评估
+├── models/            # 骨干网络定义
+│   ├── builder.py     # 模型工厂（ResNet, ViT）
+│   └── resnet_cifar.py # CIFAR专用ResNet-32
+├── methods/           # 持续学习方法实现（7种）
+│   ├── base.py        # 基类：含日志、梯度裁剪、计时、SI钩子
+│   ├── bioreg.py      # BioReg：可配置 fisher/path_integral/sensitivity + 稳态缩放 + 元可塑性
+│   ├── ewc.py         # EWC：完整Fisher信息矩阵计算
+│   ├── si.py          # SI：在线路径积分重要性
+│   ├── mas.py         # MAS：无标签输出敏感度
+│   ├── lwf.py         # LwF：知识蒸馏
+│   ├── der.py         # DER++：暗经验回放
+│   └── builder.py     # 方法注册与工厂
+├── utils/             # 工具函数
+│   ├── metrics.py     # AA/LA/AF/BWT/FWT + 准确率矩阵打印
+│   └── visualization.py # 热力图、遗忘曲线、方法对比图
+├── scripts/           # 运行脚本
+│   ├── run_all_baselines.sh
+│   └── md_to_html.py  # Markdown → HTML/PDF 转换
+├── docs/              # 文档
+│   ├── survey.md      # 持续学习系统调研（中文，439行，已核实引用）
+│   ├── survey.html    # 调研报告 HTML 版（浏览器 Ctrl+P 可导出 PDF）
+│   └── README.html
+├── main.py            # 统一入口：支持CIL/TIL评估、W&B、config override
+├── requirements.txt
+└── .gitignore
 ```
+
+---
+
+## 与合作方代码（TangXiaobing1/ANN）的关系与差异分析
+
+### 对方项目概要
+
+合作方仓库（[TangXiaobing1/ANN](https://github.com/TangXiaobing1/ANN)）核心贡献是 **Bio-CS（Bio-inspired Competitive Sparsity）** 正则化，使用 **Mexican Hat 函数** 驱动分类器权重向量之间的竞争稀疏性。其实验基于**预提取的 ResNet-18 特征**（512维）+ **2层/4层 MLP**，在 Superclass-Split-CIFAR100（20个 superclass 任务）上验证。
+
+### 关键架构差异
+
+| 维度 | 合作方 (ANN) | 本项目 (BioReg-CL) |
+|------|-------------|-------------------|
+| **训练方式** | 预提取 ResNet-18 特征 → MLP | 端到端训练 ResNet-32 / ViT |
+| **任务划分** | 20 superclass 任务 × 5 classes | 10 任务 × 10 classes（标准协议） |
+| **正则化架构** | 分层：Hidden层 + Classifier层 独立配置 | 统一：全参数正则化 |
+| **Bio-CS 作用位置** | 仅 Classifier 层权重（或分层组合） | 可配置 fisher/path_integral/sensitivity |
+| **评估指标** | AA, Plasticity, BWT, Task1 Retention | AA, LA, AF, BWT, FWT |
+| **框架** | 单脚本，硬编码 | YAML 驱动，模块化 |
+
+### 对方代码中发现的问题
+
+#### Bug 1：SI 的 `update_W` 存在语义歧义
+
+```python
+# 对方 si.py 第57行
+self.W[n] -= p.grad.data * (p.data - self.params[n])
+```
+
+这里 `self.params[n]` 在 `update_W` 期间指向的是**任务开始时**的参数快照（通过 `begin_task()` 设置）。但 SI 原论文要求的路径积分是**逐步的** `Δθ_step * grad`，即每个 optimizer step 的参数变化量。正确实现应该追踪**上一步**的参数而非任务开始时的参数：
+
+```python
+# 应该是：
+delta = p.data - self._prev_step_params[n]  # 每步的增量
+self.W[n] += (-p.grad.data * delta)
+self._prev_step_params[n] = p.data.clone()   # 更新为当前步
+```
+
+对方实现中 `(p.data - self.params[n])` 计算的是**从任务开始到当前的总变化量**，而非每步增量。这导致后期步骤中 `W` 的累积值被放大，重要性估计偏高。**这可能解释了对方实验中 SI 结果异常的问题**（README 中提到 "SI系列: 结果异常，可能需要检查实现"）。
+
+#### Bug 2：EWC Fisher 矩阵按 batch 数而非样本数归一化
+
+```python
+# 对方 ewc.py 第81行
+self.fisher[n] /= len(train_loader)  # 除以 batch 数
+```
+
+应该除以**样本总数**而非 batch 数量。当 batch_size 不等于 1 时，Fisher 的量级会被 batch_size 倍放大，导致正则化强度与 batch_size 耦合。正确做法：
+
+```python
+total_samples = len(train_loader.dataset)
+self.fisher[n] /= total_samples
+```
+
+#### Bug 3：MAS 的 `output ** 2` 没有做 `.mean()`
+
+```python
+# 对方 mas.py 第78行
+loss = torch.sum(output ** 2)  # sum 而非 mean
+```
+
+MAS 原论文使用的是输出的 L2 范数的**均值**。使用 `sum` 会使梯度量级与 batch_size 和 output_dim 线性相关，导致重要性估计不稳定。本项目中使用 `output.pow(2).mean()` 更接近原论文意图。
+
+#### 注意事项（非 Bug 但值得关注）
+
+1. **训练时 logit 掩码**：对方在训练时将未见类别的 logits 设为 `-1e9`，这降低了 CIL 的难度（本质上提供了部分 task identity 信息）。标准 CIL 协议不应在训练时做掩码。
+2. **学习率**：对方统一使用 Adam + lr=5e-5，但标准持续学习 benchmark 中 ResNet 通常使用 SGD + lr=0.1 + milestone scheduler。两者不可直接比较。
+3. **Bio-CS 分层设计**：对方的分层正则化思路（Hidden 用 EWC/MAS，Classifier 用 Bio-CS）是一个好的工程设计，值得在本框架中吸收。
 
 ---
 
@@ -44,33 +131,16 @@ conda activate bioreg
 pip install -r requirements.txt
 ```
 
-### 依赖要求
-
-```
-torch>=2.1.0
-torchvision>=0.16.0
-timm>=0.9.0
-avalanche-lib>=0.5.0
-wandb>=0.16.0
-numpy>=1.24.0
-scipy>=1.11.0
-matplotlib>=3.7.0
-seaborn>=0.12.0
-pyyaml>=6.0
-tqdm>=4.65.0
-```
-
 ---
 
 ## 支持的实验设置
 
-### 场景类型
+### 场景
 
-| 场景 | 说明 | 是否需要 Task ID |
-|------|------|:-:|
-| Task-Incremental (TIL) | 推理时已知任务标识 | 是 |
-| Class-Incremental (CIL) | 推理时未知任务标识，最具挑战性 | 否 |
-| Domain-Incremental (DIL) | 相同类别、不同域分布 | 否 |
+| 场景 | 说明 | 评估方式 |
+|------|------|----------|
+| CIL | 推理时未知任务标识，最具挑战性 | `--eval_mode cil`：使用累积测试集 |
+| TIL | 推理时已知任务标识 | `--eval_mode til`：使用各任务独立测试集 |
 
 ### 数据集
 
@@ -78,110 +148,117 @@ tqdm>=4.65.0
 |--------|--------|----------|------|
 | Split-CIFAR10 | 10 | 5 tasks × 2 classes | 入门验证 |
 | Split-CIFAR100 | 100 | 10 tasks × 10 classes | 标准基准 |
-| Split-TinyImageNet | 200 | 10 tasks × 20 classes | 中等规模 |
-| Split-ImageNet-R | 200 | 10 tasks × 20 classes | 分布外鲁棒性 |
-| 5-Dataset | 5 datasets | 5 tasks | 跨域评估 |
-| CORe50 | 50 | NI/NC/NIC三种模式 | 真实物体识别 |
-| CLEAR | 10 | 时序自然演变 | 真实世界长期演变 |
+| Permuted MNIST | 10 | 10 tasks（像素置换） | 协变量漂移 |
 
-### 骨干网络
+### 方法
 
-| 骨干网络 | 参数量 | 适用场景 |
-|----------|--------|----------|
-| ResNet-18 | ~11M | 从头训练基准 |
-| ResNet-32 | ~0.5M | 轻量级验证 |
-| ViT-B/16 (预训练) | ~86M | 基于预训练模型的CL |
-| ViT-B/16-IN21K | ~86M | 强预训练基准 |
+| 方法 | 类别 | 关键参数 | 文献 |
+|------|------|----------|------|
+| **BioReg** | 生物启发正则化 | `importance_mode`, `homeostatic_scaling`, `metaplasticity` | 本文 |
+| EWC | 权重正则化 | `lambda_ewc=400`, `fisher_samples=2000` | Kirkpatrick et al., PNAS 2017 |
+| SI | 路径积分正则化 | `lambda_si=1.0`, `xi=0.1` | Zenke et al., ICML 2017 |
+| MAS | 无标签敏感度正则化 | `lambda_mas=1.0` | Aljundi et al., ECCV 2018 |
+| LwF | 知识蒸馏 | `lambda_lwf=1.0`, `temperature=2.0` | Li & Hoiem, TPAMI 2018 |
+| DER++ | 暗经验回放 | `alpha=0.5`, `beta=0.5`, `buffer_size=2000` | Buzzega et al., NeurIPS 2020 |
 
 ---
 
 ## 快速开始
 
-### 1. 运行基线方法
-
 ```bash
-# EWC on Split-CIFAR100
-python main.py --config configs/ewc_cifar100.yaml
+# 基本运行（CIL 评估）
+python main.py --config configs/bioreg_cifar100.yaml --eval_mode cil
 
-# SI on Split-CIFAR100
-python main.py --config configs/si_cifar100.yaml
-```
+# TIL 评估
+python main.py --config configs/ewc_cifar100.yaml --eval_mode til
 
-### 2. 运行本文方法
+# 命令行覆盖超参数
+python main.py --config configs/bioreg_cifar100.yaml --overrides method.lambda_reg=2.0 training.epochs=30
 
-```bash
-# BioReg on Split-CIFAR100
-python main.py --config configs/bioreg_cifar100.yaml
-
-# BioReg + Replay (混合策略)
-python main.py --config configs/bioreg_replay_cifar100.yaml
-```
-
-### 3. 批量实验与评估
-
-```bash
-# 运行所有方法对比实验
-bash scripts/run_all_baselines.sh
-
-# 生成结果表格和可视化
-python scripts/analyze_results.py --results_dir results/
+# 多种子运行
+for seed in 42 123 456; do
+    python main.py --config configs/bioreg_cifar100.yaml --seed $seed
+done
 ```
 
 ---
 
 ## 评估指标
 
-| 指标 | 公式描述 | 含义 |
-|------|----------|------|
-| **Average Accuracy (AA)** | 所有任务完成后的平均准确率 | 综合性能 |
-| **Average Forgetting (AF)** | 各任务最大准确率与最终准确率之差的均值 | 遗忘程度 |
-| **Forward Transfer (FWT)** | 新任务初始准确率的提升 | 正向迁移 |
-| **Backward Transfer (BWT)** | 旧任务准确率的变化 | 反向迁移/遗忘 |
-| **Last Accuracy (LA)** | 最后一个任务训练后的整体准确率 | 最终性能 |
+| 指标 | 含义 | 计算方式 |
+|------|------|----------|
+| **Average Accuracy (AA)** | 综合性能 | 每任务后平均准确率的均值 |
+| **Last Accuracy (LA)** | 最终性能 | 最后一个任务后的平均准确率 |
+| **Average Forgetting (AF)** | 遗忘程度 | 各任务峰值准确率与最终准确率之差的均值 |
+| **Backward Transfer (BWT)** | 反向迁移 | R[T,j] - R[j,j] 的均值（负值表示遗忘） |
+| **Forward Transfer (FWT)** | 正向迁移 | 学习任务j前，在任务j上的准确率 |
 
 ---
 
-## 基线方法说明
+## 标准训练配置（与 survey.md 对齐）
 
-| 方法 | 类别 | 核心思想 | 代表论文 |
-|------|------|----------|----------|
-| **Fine-tuning** | 下界 | 直接微调，不做任何遗忘缓解 | - |
-| **Joint Training** | 上界 | 所有任务数据联合训练 | - |
-| **EWC** | 正则化 | Fisher信息矩阵约束重要参数 | Kirkpatrick et al., PNAS 2017 |
-| **SI** | 正则化 | 在线估计参数重要性 | Zenke et al., ICML 2017 |
-| **MAS** | 正则化 | 基于输出敏感度的参数重要性 | Aljundi et al., ECCV 2018 |
-| **LwF** | 蒸馏 | 知识蒸馏保持旧任务输出 | Li & Hoiem, TPAMI 2018 |
-| **iCaRL** | 回放+蒸馏 | 类均值分类器 + 范例回放 | Rebuffi et al., CVPR 2017 |
-| **ER** | 回放 | 经验回放 | Chaudhry et al., 2019 |
-| **DER++** | 回放 | 暗经验回放 | Buzzega et al., NeurIPS 2020 |
-| **L2P** | 提示 | 学习提示池 | Wang et al., CVPR 2022 |
-| **DualPrompt** | 提示 | 通用+特定提示 | Wang et al., ECCV 2022 |
-| **CODA-Prompt** | 提示 | 注意力加权提示组合 | Smith et al., CVPR 2023 |
-| **EASE** | 适配器 | 可扩展适配器 | Zhou et al., CVPR 2024 |
-| **RanPAC** | 无训练 | 随机投影+类原型累积 | McDonnell et al., NeurIPS 2023 |
+### Split-CIFAR100 从头训练
+
+| 参数 | 值 |
+|------|-----|
+| 骨干网络 | ResNet-32 |
+| 任务数 | 10 × 10 classes |
+| Epochs/任务 | 50 |
+| 优化器 | SGD, momentum=0.9 |
+| 初始学习率 | 0.1 |
+| 学习率调度 | MultiStep [35, 45], gamma=0.1 |
+| Batch size | 64 |
+| GPU | 单卡 RTX 3090 / A100 |
+| 时间 | ~30 分钟/完整协议 |
+| 种子数 | ≥3，报告 mean ± std |
+
+### 参考性能量级（CIL，无回放）
+
+| 方法 | Average Accuracy |
+|------|:---:|
+| EWC (Online) | ~16% |
+| SI | ~6% |
+| LwF | ~7% |
+| DER++ (buf=2000) | ~30-50% |
+
+> 注：CIL + 从头训练是正则化方法的"地狱模式"。论文叙述中不应回避这一事实。
 
 ---
 
 ## 实验计划
 
 ### 第一阶段：核心验证（期刊投稿）
-1. 在标准基准上对比经典正则化方法（EWC, SI, MAS）
-2. 生物学机理分析与可视化
-3. 参数敏感性分析
+1. 在 Permuted MNIST 和 Split-CIFAR100 上对比 EWC/SI/MAS
+2. Bio-CS 生物学机理分析与可视化
+3. 参数敏感性分析（λ, 网络容量 h）
 4. 遗忘动态曲线分析
 
-### 第二阶段：工程优化与刷榜（会议投稿）
-1. 扩展到大规模数据集（ImageNet-R, 5-Dataset）
-2. 与预训练模型结合（ViT + BioReg）
-3. 混合策略探索（BioReg + Replay, BioReg + Prompt）
-4. 在线持续学习场景验证
-5. 与SOTA方法全面对比
+### 第二阶段：工程优化与刷榜（ICLR 2027）
+1. 扩展到 Split-TinyImageNet、Split-ImageNet-R
+2. 与预训练 ViT 结合（PTM 设定）
+3. 分层正则化策略（Hidden EWC/MAS + Classifier Bio-CS）
+4. 消融实验、计算效率对比
+5. 与 L2P/DualPrompt/CODA-Prompt/EASE/RanPAC 全面对比
 
 ### 第三阶段：深入分析
-1. 理论分析（收敛性、泛化界）
-2. 消融实验设计
-3. 计算效率分析
-4. 跨域迁移能力评估
+1. 损失地貌可视化
+2. t-SNE/UMAP 特征空间分析
+3. 重要性分布对比
+4. 网络容量 vs Bio-CS 效果的非线性关系
+
+---
+
+## 调研文档
+
+详细的调研报告见 [`docs/survey.md`](docs/survey.md)，覆盖：
+
+- 16 篇 ML 文献 + 4 篇神经科学经典文献（全部已核实，含 DOI）
+- BCM 理论、突触标记与捕获、CaMKII、互补学习系统等深入机制
+- ICLR Oral 级别的实验方案（表1-4 + 图 F1-F5）
+- 精确到超参数的训练设定和计算成本估计
+- 2026年4月-9月的逐月时间线
+
+HTML 版本见 `docs/survey.html`，浏览器中打开后 Ctrl+P 可直接导出 PDF。
 
 ---
 
@@ -189,12 +266,10 @@ python scripts/analyze_results.py --results_dir results/
 
 MIT License
 
----
-
 ## 致谢
 
-本项目基于以下开源框架：
+- [TangXiaobing1/ANN](https://github.com/TangXiaobing1/ANN) — Bio-CS 正则化的合作方实现
 - [Avalanche](https://github.com/ContinualAI/avalanche)
 - [Mammoth](https://github.com/aimagelab/mammoth)
-- [PyCIL](https://github.com/G-U-N/PyCIL)
+- [PyCIL](https://github.com/LAMDA-CL/PyCIL)
 - [PILOT](https://github.com/LAMDA-CL/LAMDA-PILOT)
